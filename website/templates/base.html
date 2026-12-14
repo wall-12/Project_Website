@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}AgriAnalytics{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('index') }}">&#127806; AgriAnalytics</a>
+    <nav>
+      <a href="{{ url_for('index') }}"
+         class="{{ 'active' if request.endpoint == 'index' else '' }}">Upload</a>
+      {% if session.get('dataset_id') %}
+        <a href="{{ url_for('analytics') }}"
+           class="{{ 'active' if request.endpoint == 'analytics' else '' }}">Analytics</a>
+        <a href="{{ url_for('predict') }}"
+           class="{{ 'active' if request.endpoint == 'predict' else '' }}">Prediction</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flashes">
+          {% for category, message in messages %}
+            <div class="flash {{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer>
+    AgriAnalytics &middot; Data Analytics Project &middot; Flask + scikit-learn
+  </footer>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

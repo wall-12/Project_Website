@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Prediction &middot; AgriAnalytics{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Prediction</h1>
+  <p class="muted">{{ dataset_name }}</p>
+</div>
+
+<section class="card">
+  <h2>1. Choose features &amp; train</h2>
+  <p class="muted">The target is <code>{{ target }}</code>, binned into the same
+     10 consumption classes as the notebook. Hold Ctrl (Cmd on Mac) to select
+     multiple feature columns.</p>
+  <form method="post" action="{{ url_for('predict') }}" class="train-form">
+    <select name="features" multiple size="10" class="multi-select">
+      {% for col in options %}
+        <option value="{{ col }}" {{ 'selected' if col in selected_features else '' }}>{{ col }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn primary" type="submit">Train &amp; evaluate models</button>
+  </form>
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+</section>
+
+{% if trained %}
+<section class="card">
+  <h2>2. Model comparison</h2>
+  <p class="muted">
+    {{ "{:,}".format(trained.train_size) }} training rows &middot;
+    {{ "{:,}".format(trained.test_size) }} test rows &middot;
+    {{ trained.classes|length }} classes present &middot; 80/20 split, random_state 42
+  </p>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Algorithm</th><th>Accuracy</th><th>Precision (w)</th>
+          <th>Recall (w)</th><th>F1 (w)</th><th>AUC (micro)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in trained.results %}
+        <tr>
+          <td>{{ r.name }}{% if loop.first %} <span class="pill">best</span>{% endif %}</td>
+          <td>{{ '%.3f'|format(r.accuracy) }}</td>
+          <td>{{ '%.3f'|format(r.precision) }}</td>
+          <td>{{ '%.3f'|format(r.recall) }}</td>
+          <td>{{ '%.3f'|format(r.f1) }}</td>
+          <td>{% if r.auc is not none %}{{ '%.3f'|format(r.auc) }}{% else %}&ndash;{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>3. Confusion matrix</h2>
+    <label class="inline-control">Algorithm
+      <select id="cm-model">
+        {% for r in trained.results %}
+          <option value="{{ r.name }}">{{ r.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+  <p class="muted">Rows = actual class, columns = predicted class.</p>
+  <div id="cm-container" class="table-scroll"></div>
+</section>
+
+<section class="card">
+  <h2>4. Try a prediction</h2>
+  <p class="muted">Enter values for the selected features and see what each
+     algorithm predicts.</p>
+  <form id="predict-form" class="predict-form">
+    {% for f in trained.features %}
+      <label class="inline-control">{{ f }}
+        <input type="number" step="any" name="{{ f }}" value="{{ defaults[f] }}" required>
+      </label>
+    {% endfor %}
+    <button class="btn primary" type="submit">Predict</button>
+  </form>
+  <div id="predict-results" class="results"></div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if trained %}
+<script>
+  const MATRICES = {{ matrices | tojson }};
+  const FEATURES = {{ trained.features | tojson }};
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
+  }
+
+  // --- Confusion matrix viewer ----------------------------------------------
+  const cmSelect = document.getElementById('cm-model');
+
+  function renderMatrix(name) {
+    const container = document.getElementById('cm-container');
+    const data = MATRICES[name];
+    if (!data) { container.innerHTML = ''; return; }
+
+    const matrix = data.matrix;
+    const max = Math.max(...matrix.flat(), 1);
+    let html = '<table class="cm"><thead><tr><th></th>' +
+      data.classes.map(c => `<th>${escapeHtml(c.human)}</th>`).join('') +
+      '</tr></thead><tbody>';
+
+    matrix.forEach((row, i) => {
+      html += `<tr><th>${escapeHtml(data.classes[i].human)}</th>`;
+      row.forEach(value => {
+        const alpha = (0.05 + 0.95 * (value / max)).toFixed(3);
+        const strong = value > max / 2 ? ' strong' : '';
+        html += `<td class="${strong.trim()}" style="background: rgba(47,125,79,${alpha})">${value}</td>`;
+      });
+      html += '</tr>';
+    });
+
+    container.innerHTML = html + '</tbody></table>';
+  }
+
+  cmSelect.addEventListener('change', () => renderMatrix(cmSelect.value));
+  renderMatrix(cmSelect.value);
+
+  // --- Interactive prediction ----------------------------------------------
+  const form = document.getElementById('predict-form');
+  const results = document.getElementById('predict-results');
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const values = {};
+    FEATURES.forEach(f => {
+      values[f] = parseFloat(form.elements.namedItem(f).value);
+    });
+
+    results.innerHTML = '<p class="muted">Predicting&hellip;</p>';
+    try {
+      const res = await fetch('/api/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ features: FEATURES, values }),
+      });
+      const data = await res.json();
+      if (data.error) {
+        results.innerHTML = `<div class="flash error">${escapeHtml(data.error)}</div>`;
+        return;
+      }
+      results.innerHTML = data.predictions.map(p => {
+        const top = p.top && p.top.length ? p.top[0] : null;
+        const conf = top ? Math.round(top.prob * 100) : null;
+        return `
+          <div class="pred-card">
+            <div class="pred-model">${escapeHtml(p.name)}</div>
+            <div class="pred-class">${escapeHtml(p.human)}</div>
+            ${conf !== null ? `
+              <div class="conf-bar"><span style="width:${conf}%"></span></div>
+              <div class="muted small">${conf}% confidence &middot; ${escapeHtml(p.prediction)}</div>` : ''}
+          </div>`;
+      }).join('');
+    } catch (err) {
+      results.innerHTML = `<div class="flash error">Request failed: ${escapeHtml(err)}</div>`;
+    }
+  });
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+{% block title %}Analytics &middot; AgriAnalytics{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Analytics</h1>
+  <p class="muted">{{ dataset_name }}</p>
+</div>
+
+<div class="stats-row">
+  <div class="stat"><span class="value">{{ "{:,}".format(overview.rows) }}</span><span class="label">Rows</span></div>
+  <div class="stat"><span class="value">{{ overview.columns }}</span><span class="label">Columns</span></div>
+  <div class="stat"><span class="value">{{ overview.numeric }}</span><span class="label">Numeric columns</span></div>
+  <div class="stat"><span class="value">{{ "{:,}".format(overview.missing) }}</span><span class="label">Missing cells</span></div>
+</div>
+
+<div class="grid two">
+  <section class="card">
+    <h2>Consumption class distribution</h2>
+    {% if class_dist %}
+      <div class="chart-wrap tall"><canvas id="classChart"></canvas></div>
+    {% else %}
+      <p class="muted">No <code>Gourd</code> column found in this dataset.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Correlation with Gourd</h2>
+    {% if correlations %}
+      <div class="chart-wrap tall"><canvas id="corrChart"></canvas></div>
+    {% else %}
+      <p class="muted">No numeric <code>Gourd</code> column found.</p>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Distribution explorer</h2>
+    <label class="inline-control">Column
+      <select id="hist-column"></select>
+    </label>
+  </div>
+  <div class="chart-wrap"><canvas id="histChart"></canvas></div>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Scatter explorer</h2>
+    <div class="controls">
+      <label class="inline-control">X <select id="scatter-x"></select></label>
+      <label class="inline-control">Y <select id="scatter-y"></select></label>
+    </div>
+  </div>
+  <div class="chart-wrap"><canvas id="scatterChart"></canvas></div>
+</section>
+
+<section class="card">
+  <h2>Column profile</h2>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>Column</th><th>Type</th><th>Non-null</th><th>Unique</th><th>Example</th></tr>
+      </thead>
+      <tbody>
+        {% for col in column_info %}
+        <tr>
+          <td>{{ col.name }}</td>
+          <td><code>{{ col.dtype }}</code></td>
+          <td>{{ "{:,}".format(col.non_null) }}</td>
+          <td>{{ "{:,}".format(col.unique) }}</td>
+          <td class="muted">{{ col.example }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Numeric summary</h2>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>Column</th><th>Count</th><th>Mean</th><th>Std</th><th>Min</th>
+            <th>25%</th><th>Median</th><th>75%</th><th>Max</th></tr>
+      </thead>
+      <tbody>
+        {% for row in summary %}
+        <tr>
+          <td>{{ row.column }}</td>
+          <td>{{ row.count }}</td>
+          <td>{{ row.mean }}</td>
+          <td>{{ row.std }}</td>
+          <td>{{ row.min }}</td>
+          <td>{{ row.q25 }}</td>
+          <td>{{ row.median }}</td>
+          <td>{{ row.q75 }}</td>
+          <td>{{ row.max }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const CLASS_DIST = {{ class_dist | tojson }};
+  const CORRELATIONS = {{ correlations | tojson }};
+  const NUMERIC = {{ numeric | tojson }};
+
+  Chart.defaults.color = '#41544a';
+  Chart.defaults.font.family = "'Segoe UI', system-ui, sans-serif";
+
+  if (CLASS_DIST) {
+    new Chart(document.getElementById('classChart'), {
+      type: 'bar',
+      data: {
+        labels: CLASS_DIST.labels,
+        datasets: [{
+          label: 'Rows',
+          data: CLASS_DIST.counts,
+          backgroundColor: '#2f7d4f',
+          borderRadius: 6,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { maxRotation: 45, minRotation: 45, font: { size: 10 } } },
+          y: { beginAtZero: true, title: { display: true, text: 'Rows' } },
+        },
+      },
+    });
+  }
+
+  if (CORRELATIONS) {
+    new Chart(document.getElementById('corrChart'), {
+      type: 'bar',
+      data: {
+        labels: CORRELATIONS.labels,
+        datasets: [{
+          data: CORRELATIONS.values,
+          backgroundColor: CORRELATIONS.values.map(
+            v => v >= 0 ? 'rgba(47, 125, 79, .85)' : 'rgba(217, 130, 43, .85)'
+          ),
+          borderRadius: 4,
+        }],
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { min: -1, max: 1 },
+          y: { ticks: { font: { size: 10 } } },
+        },
+      },
+    });
+  }
+
+  // --- Distribution explorer -------------------------------------------------
+  const histSelect = document.getElementById('hist-column');
+  NUMERIC.forEach(col => {
+    const opt = document.createElement('option');
+    opt.value = opt.textContent = col;
+    histSelect.appendChild(opt);
+  });
+  if (NUMERIC.includes('Gourd')) histSelect.value = 'Gourd';
+
+  let histChart = null;
+  async function loadHistogram(column) {
+    const res = await fetch(`/api/chart/histogram?column=${encodeURIComponent(column)}`);
+    const data = await res.json();
+    if (data.error) return;
+    if (histChart) histChart.destroy();
+    histChart = new Chart(document.getElementById('histChart'), {
+      type: 'bar',
+      data: {
+        labels: data.labels,
+        datasets: [{
+          label: data.column,
+          data: data.counts,
+          backgroundColor: '#7fb069',
+          borderRadius: 4,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { maxRotation: 60, minRotation: 60, font: { size: 9 } } },
+          y: { beginAtZero: true },
+        },
+      },
+    });
+  }
+  histSelect.addEventListener('change', () => loadHistogram(histSelect.value));
+  if (histSelect.value) loadHistogram(histSelect.value);
+
+  // --- Scatter explorer ------------------------------------------------------
+  const xSelect = document.getElementById('scatter-x');
+  const ySelect = document.getElementById('scatter-y');
+  [xSelect, ySelect].forEach(select => {
+    NUMERIC.forEach(col => {
+      const opt = document.createElement('option');
+      opt.value = opt.textContent = col;
+      select.appendChild(opt);
+    });
+  });
+  xSelect.value = NUMERIC.includes('Banana except saba') ? 'Banana except saba' : NUMERIC[0];
+  ySelect.value = NUMERIC.includes('Gourd') ? 'Gourd' : (NUMERIC[1] || NUMERIC[0]);
+
+  let scatterChart = null;
+  async function loadScatter() {
+    const res = await fetch(
+      `/api/chart/scatter?x=${encodeURIComponent(xSelect.value)}&y=${encodeURIComponent(ySelect.value)}`
+    );
+    const data = await res.json();
+    if (data.error) return;
+    if (scatterChart) scatterChart.destroy();
+    scatterChart = new Chart(document.getElementById('scatterChart'), {
+      type: 'scatter',
+      data: {
+        datasets: [{
+          label: `${data.y} vs ${data.x}`,
+          data: data.points,
+          backgroundColor: 'rgba(47, 125, 79, .45)',
+          pointRadius: 3,
+        }],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: true } },
+        scales: {
+          x: { title: { display: true, text: data.x } },
+          y: { title: { display: true, text: data.y } },
+        },
+      },
+    });
+  }
+  xSelect.addEventListener('change', loadScatter);
+  ySelect.addEventListener('change', loadScatter);
+  if (NUMERIC.length) loadScatter();
+</script>
+{% endblock %}

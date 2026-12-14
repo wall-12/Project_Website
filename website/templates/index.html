@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Upload &middot; AgriAnalytics{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Agriculture Consumption Analytics</h1>
+  <p>Upload a cleaned CSV dataset to explore its statistics and train the five
+     classifiers from <em>Classification_Evaluation.ipynb</em> on it.</p>
+</section>
+
+<div class="grid two">
+  <section class="card">
+    <h2>Upload a dataset</h2>
+    <form action="{{ url_for('upload') }}" method="post"
+          enctype="multipart/form-data" class="upload-form">
+      <label class="dropzone" id="dropzone">
+        <input type="file" name="file" accept=".csv" id="file-input">
+        <span class="dropzone-icon">&#128196;</span>
+        <span class="dropzone-text" id="dropzone-text">Drag a CSV here or click to browse</span>
+      </label>
+      <button class="btn primary" type="submit">Upload &amp; analyze</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Or try the sample</h2>
+    <p class="muted">The bundled
+      <code>AnualPerCapitalConsumptionOfAgriculture.csv</code> from the project
+      repository (2,610 rows &times; 73 columns).</p>
+    <form action="{{ url_for('upload') }}" method="post">
+      <input type="hidden" name="use_sample" value="1">
+      <button class="btn" type="submit">Load sample dataset</button>
+    </form>
+
+    <h3>For prediction, the dataset needs</h3>
+    <ul class="columns-list">
+      <li><code>Gourd</code> &ndash; target, binned into 10 consumption classes</li>
+      <li><code>Banana except saba</code>, <code>Saba</code>, <code>Pechay</code>
+          &ndash; the default feature columns</li>
+    </ul>
+    <p class="muted small">Any numeric columns can be chosen as features on the
+      prediction page.</p>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const dropzone = document.getElementById('dropzone');
+  const input = document.getElementById('file-input');
+  const text = document.getElementById('dropzone-text');
+
+  input.addEventListener('change', () => {
+    if (input.files.length) text.textContent = input.files[0].name;
+  });
+  ['dragover', 'dragleave', 'drop'].forEach(evt =>
+    dropzone.addEventListener(evt, e => {
+      e.preventDefault();
+      dropzone.classList.toggle('dragover', evt === 'dragover');
+      if (evt === 'drop' && e.dataTransfer.files.length) {
+        input.files = e.dataTransfer.files;
+        text.textContent = e.dataTransfer.files[0].name;
+      }
+    })
+  );
+</script>
+{% endblock %}
