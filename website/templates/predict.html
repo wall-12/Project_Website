@@ -9,9 +9,9 @@
 
 <section class="card">
   <h2>1. Choose features &amp; train</h2>
-  <p class="muted">The target is <code>{{ target }}</code>, binned into the same
-     10 consumption classes as the notebook. Hold Ctrl (Cmd on Mac) to select
-     multiple feature columns.</p>
+  <p class="muted">The target is <code>{{ target }}</code>, binned into 10
+     consumption classes. Hold Ctrl (Cmd on Mac) to select multiple feature
+     columns.</p>
   <form method="post" action="{{ url_for('predict') }}" class="train-form">
     <select name="features" multiple size="10" class="multi-select">
       {% for col in options %}
